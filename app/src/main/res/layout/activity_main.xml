@@ -439,4 +439,12 @@
         android:textSize="13sp"
         android:visibility="gone" />
 
+    <!-- 握手光桥：连接成功的一次性特效，盖在所有内容之上但不拦触摸 -->
+    <com.example.myzuoye.ui.HandshakeBridgeView
+        android:id="@+id/handshake"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false" />
+
 </FrameLayout>

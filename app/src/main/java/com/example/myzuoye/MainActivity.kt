@@ -60,6 +60,7 @@ import com.example.myzuoye.ui.ConnectionStepsView
 import com.example.myzuoye.ui.CoverLiveView
 import com.example.myzuoye.ui.DeviceAdapter
 import com.example.myzuoye.ui.FlowBackgroundView
+import com.example.myzuoye.ui.HandshakeBridgeView
 import com.example.myzuoye.ui.attachPressFeedback
 import com.example.myzuoye.ui.attachScrollDepth
 import com.example.myzuoye.ui.hapticError
@@ -115,6 +116,9 @@ class MainActivity : AppCompatActivity() {
 
     /** 流动背景：连接状态变化时整体染一层状态色 */
     internal lateinit var flowBackground: FlowBackgroundView
+
+    /** 握手光桥：连接成功时放一次的一次性特效 */
+    private lateinit var handshake: HandshakeBridgeView
 
     /** 内联提示条（替代 Toast） */
     internal lateinit var tvHint: TextView
@@ -498,7 +502,7 @@ class MainActivity : AppCompatActivity() {
         // 天气：内部按 15 分钟节流，无网/无权限时静默跳过，绝不影响传文件流程
         WeatherRepository.refreshAsync(this)
         renderChat()
-        renderChannelState(TransferManager.state, "")
+        renderChannelState(TransferManager.state, "", playEffect = false)
 
         shake.startListening()
 
@@ -581,6 +585,7 @@ class MainActivity : AppCompatActivity() {
         steps = findViewById(R.id.tvSteps)
         coverLive = findViewById(R.id.coverLive)
         flowBackground = findViewById(R.id.flowBackground)
+        handshake = findViewById(R.id.handshake)
         rvDevices = findViewById(R.id.rvDevices)
         tvDevicesEmpty = findViewById(R.id.tvDevicesEmpty)
         radarScan = findViewById(R.id.radarScan)
@@ -1330,7 +1335,8 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.lan_direct),
             "仅本地监听（调试）",
             "手动连接…（调试）",
-            "清空聊天记录"
+            "清空聊天记录",
+            "预览握手特效"
         )
         AppDialog.builder(this)
             .setTitle(R.string.channel_debug_title)
@@ -1352,6 +1358,8 @@ class MainActivity : AppCompatActivity() {
                         TransferManager.clearHistory()
                         renderChat()
                     }
+
+                    4 -> handshake.play()
                 }
             }
             .show()
@@ -1563,7 +1571,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderChannelState(state: TransferManager.State, message: String) {
+    /**
+     * @param playEffect 是否允许放「握手光桥」。界面重建（旋转屏幕、从后台回来）时会
+     *   用 [TransferManager.state] 补一次渲染，那种情况不该再放一遍特效——
+     *   用户会看到「明明没连上，怎么又在庆祝」。
+     */
+    private fun renderChannelState(
+        state: TransferManager.State,
+        message: String,
+        playEffect: Boolean = true
+    ) {
         val previous = channelState
         channelState = state
         if (message.isNotBlank()) log(message)
@@ -1600,6 +1617,10 @@ class MainActivity : AppCompatActivity() {
             TransferManager.State.CONNECTED -> {
                 coverLive.setMood(CoverLiveView.MOOD_CONNECTED)
                 flowBackground.setAccent(COLOR_ACCENT_ONLINE, 0.18f)
+                // 只在「真的刚连上」这一帧放：断线重连成功也算法，重复渲染不算
+                if (playEffect && previous != TransferManager.State.CONNECTED) {
+                    handshake.play()
+                }
                 if (connectingPeerName.isNotBlank()) {
                     WidgetState.setPeer(this, connectingPeerName)
                     // 传输记录与卡片要用「跟谁传的」：在这里写入，断开后仍保留上一位对端
