@@ -87,6 +87,7 @@ CI：`.github/workflows/android.yml` 在每次 push / PR 时跑单测 + 编译 d
 | `app/src/main/java/com/example/myzuoye/ReceivedFilesActivity.kt` | 应用内查看已接收文件列表 |
 | `app/src/main/java/com/example/myzuoye/TransferGame.kt` | 传输小游戏窗口：①传输信息 ②游戏 ③按钮 |
 | `app/src/main/java/com/example/myzuoye/ui/PixelRunnerView.kt` | 像素跑酷游戏视图（Choreographer 帧同步） |
+| `app/src/main/java/com/example/myzuoye/ui/FramePacing.kt` | 装饰动画的 30fps 门控（纯函数，可单测） |
 | `app/src/main/java/com/example/myzuoye/ui/CoverOverlayView.kt` | 封面装饰层（渐变 + 光斑） |
 | `app/src/main/java/com/example/myzuoye/ui/ReceivedFileAdapter.kt` | 已收文件列表适配器 |
 | `app/src/main/java/com/example/myzuoye/widget/TransferWidgetProvider.kt` | 桌面小组件：渲染天气/状态、点击进入应用 |
@@ -166,6 +167,27 @@ P2P 组网完成后自动建立：组主（`192.168.49.1`）作服务端监听 `
 
 文件传输期间，`TransferService` 以前台服务（`FOREGROUND_SERVICE_TYPE_DATA_SYNC`）运行，
 通知栏展示传输进度，切到后台或锁屏也不会被系统回收连接。传输结束自动停止服务。
+
+## 渲染与功耗
+
+界面上的装饰动画不少（流动背景、封面光斑、雷达扫描、四步进度），它们的节奏都很慢，
+但一开始全都跟着屏幕刷新率满帧跑，等于在待机界面上白烧电。
+
+- **帧率门控**（`ui/FramePacing.kt`）：慢速装饰动画统一压到 30fps。
+  实现方式不是 `ValueAnimator`，而是 `Choreographer` + 时间比较：没到 33ms 的帧只重新排队，
+  不推进相位、也不 `invalidate`，省掉的正是渲染本身。
+  这里有个必须留容差的细节：60Hz 上「每两帧画一次」是 33.333332ms，
+  比 33.333333ms 少 1 纳秒，严格比较会判成「还没到」，实际掉到 20fps。
+- **四步进度条的无限动画**（`ui/ConnectionStepsView.kt`）：原来 attach 就开、
+  `repeatCount = INFINITE`，连上之后还在空转。现在只在协商 / 组网 / 通道三步呼吸，
+  发现（静息态）、已完成、失败都不再占帧。
+- **避免重复整屏绘制**：主题的 `windowBackground` 已经铺了底色，根布局再设一次
+  `android:background` 会让整屏多画一遍，已去掉。
+- **`onDraw` 零分配**：贴纸的目标矩形预分配复用，待机呼吸时不再每帧 new 一个 `RectF`。
+
+> 说明：模拟器是软件渲染，进程 CPU 被整窗合成主导，上面这些改动的收益在这台机器上量不出来
+> （改前改后都在 55~70% 波动，帧数都在 600 帧/10 秒）。真实收益要真机上看 GPU 占用和耗电，
+> 逻辑本身由 `FramePacingTest` 兜住。
 
 ## 传输卡片
 

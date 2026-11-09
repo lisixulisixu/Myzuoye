@@ -5,7 +5,6 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_grad_top"
     tools:context=".MainActivity">
 
     <!-- 流动背景：渐变打底 + 漂移柔光，纯装饰不拦截触摸 -->

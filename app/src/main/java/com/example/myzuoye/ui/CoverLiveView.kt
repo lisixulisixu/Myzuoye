@@ -216,6 +216,11 @@ class CoverLiveView @JvmOverloads constructor(
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!looping) return
+            // 光点/心形飘动是慢速动画，30fps 看不出来，省一半渲染（见 FramePacing）
+            if (!FramePacing.due(frameTimeNanos, lastFrameNanos)) {
+                Choreographer.getInstance().postFrameCallback(this)
+                return
+            }
             val dt = ((frameTimeNanos - lastFrameNanos) / 1e9f).coerceIn(0f, 1f / 30f)
             lastFrameNanos = frameTimeNanos
             advance(dt)

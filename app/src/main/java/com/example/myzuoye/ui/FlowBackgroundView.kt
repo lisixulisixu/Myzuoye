@@ -137,6 +137,11 @@ class FlowBackgroundView @JvmOverloads constructor(
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!looping) return
+            // 慢速流动不需要满帧：跳过的帧不推进相位也不重绘（见 FramePacing）
+            if (!FramePacing.due(frameTimeNanos, lastFrameNanos)) {
+                Choreographer.getInstance().postFrameCallback(this)
+                return
+            }
             // 卡顿时按 1/30 秒封顶，避免一次跳很远
             val dt = ((frameTimeNanos - lastFrameNanos) / 1e9f).coerceIn(0f, 1f / 30f)
             lastFrameNanos = frameTimeNanos

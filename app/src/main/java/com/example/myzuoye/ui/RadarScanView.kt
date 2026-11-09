@@ -67,6 +67,11 @@ class RadarScanView @JvmOverloads constructor(
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!looping) return
+            // 雷达是一圈一圈慢慢扫的，30fps 足够；满帧只是白白占着合成器（见 FramePacing）
+            if (!FramePacing.due(frameTimeNanos, lastFrameNanos)) {
+                Choreographer.getInstance().postFrameCallback(this)
+                return
+            }
             val dt = if (lastFrameNanos == 0L) 0f
             else ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
             lastFrameNanos = frameTimeNanos

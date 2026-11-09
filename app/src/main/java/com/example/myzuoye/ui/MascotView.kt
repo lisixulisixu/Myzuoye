@@ -140,6 +140,9 @@ class MascotView @JvmOverloads constructor(
     private var transferring = false
 
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+
+    /** 贴纸的绘制目标框。预分配复用：待机呼吸动画每帧都会走到那里，不必每帧 new 一个 */
+    private val stickerRect = RectF()
     // 气泡外框（描边）与填充
     private val bubbleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -286,7 +289,8 @@ class MascotView @JvmOverloads constructor(
         val dh = bh * scale
         val left = (w - dw) / 2f
         val top = avatarTop + (avatarH - dh)
-        canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), bitmapPaint)
+        stickerRect.set(left, top, left + dw, top + dh)
+        canvas.drawBitmap(bmp, null, stickerRect, bitmapPaint)
 
         // 4) 气泡画在人物上方（后画，保证压在人物之上也不会被裁）
         bubble?.let { drawBubble(canvas, it) }

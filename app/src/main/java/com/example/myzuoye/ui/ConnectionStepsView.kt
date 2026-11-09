@@ -110,6 +110,7 @@ class ConnectionStepsView @JvmOverloads constructor(
         this.failed = failed
         contentDescription = buildDescription()
         invalidate()
+        syncPulse()
     }
 
     private fun buildDescription(): String {
@@ -125,13 +126,42 @@ class ConnectionStepsView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        startPulse()
+        syncPulse()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         animator?.cancel()
         animator = null
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncPulse()
+    }
+
+    /**
+     * 什么时候该呼吸。
+     *
+     * 这里踩过一个很实在的坑：动画器原本是 attach 就开、detach 才停，而且 repeatCount
+     * 是 INFINITE —— 连上之后、甚至什么都没做的时候，它照样 60fps 每帧 invalidate，
+     * 拖着整个窗口一直重绘。实测待机界面进程 CPU 60% 上下，RenderThread 占一半，
+     * 关掉背景动画也不见少，就是它在空转。
+     *
+     * 现在只在「真的在动」的三步（协商 / 组网 / 通道）呼吸：
+     * - 发现是静息态（打开应用就一直在扫），不值得为它常驻一个 60fps 动画；
+     * - 全部完成、或某一步失败，都已经有结论，再呼吸只是骗人。
+     */
+    private fun needsPulse(): Boolean =
+        !animationsOff && !failed && step in STEP_NEGOTIATE..STEP_CHANNEL &&
+            isAttachedToWindow && visibility == VISIBLE
+
+    private fun syncPulse() {
+        if (needsPulse()) {
+            startPulse()
+        } else {
+            stopPulse()
+        }
     }
 
     private fun startPulse() {
@@ -146,6 +176,15 @@ class ConnectionStepsView @JvmOverloads constructor(
             }
             start()
         }
+    }
+
+    /** 停下时把相位复位：光晕停在半透明会像「卡住」，回到静止态更干净 */
+    private fun stopPulse() {
+        if (animator == null) return
+        animator?.cancel()
+        animator = null
+        pulse = 0f
+        invalidate()
     }
 
     /** 仅测试用：直接注入呼吸相位（测试环境没有窗口附着，动画器跑不起来） */
