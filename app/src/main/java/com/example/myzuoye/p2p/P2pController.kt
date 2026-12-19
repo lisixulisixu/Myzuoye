@@ -480,24 +480,36 @@ class P2pController(context: Context) {
         shakeRediscover?.let { mainHandler.removeCallbacks(it) }
         shakeRediscover = null
 
-        runCatching {
-            mgr.addLocalService(ch, info, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() {
-                    log("摇一摇：已广播口令（$instance）")
-                    registerShakeRequest(first = true)
-                }
+        // 关键：先停掉普通的设备搜索（discoverPeers），等它回调后再广播口令。
+        // 否则 wpa_supplicant 里上一次扫描还挂着，随后的 discoverServices 会被直接拒绝：
+        //   P2P: Reject scan trigger since one is already pending
+        // 现象就是「广播成功、日志也写了开始寻找，但永远收不到对端」。
+        withDiscoveryStopped(mgr, ch, "停止搜索超时，继续摇一摇广播") {
+            if (shakeInstance == null) return@withDiscoveryStopped
+            runCatching {
+                mgr.addLocalService(ch, info, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        log("摇一摇：已广播口令（$instance）")
+                        registerShakeRequest(first = true)
+                    }
 
-                override fun onFailure(reason: Int) {
-                    log("摇一摇广播失败：${reasonText(reason)}")
-                }
-            })
-        }.onFailure { log("摇一摇广播异常：${it.message}") }
+                    override fun onFailure(reason: Int) {
+                        log("摇一摇广播失败：${reasonText(reason)}")
+                    }
+                })
+            }.onFailure { log("摇一摇广播异常：${it.message}") }
+        }
     }
 
     /** 注册服务查询并发起发现；[first] 为 false 表示是窗口内的自动重试 */
     private fun registerShakeRequest(first: Boolean) {
         if (shakeInstance == null) return
         val (mgr, ch) = requireChannel() ?: return
+
+        // 每次重试都会新建查询对象：旧的先撤掉，免得请求在系统里越堆越多
+        shakeServiceRequest?.let { old ->
+            runCatching { mgr.removeServiceRequest(ch, old, null) }
+        }
 
         val req = runCatching {
             WifiP2pDnsSdServiceRequest.newInstance(ShakeToken.SERVICE_TYPE)
@@ -524,22 +536,19 @@ class P2pController(context: Context) {
         runCatching {
             mgr.discoverServices(ch, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
-                    if (first) {
-                        log("摇一摇：已开始寻找同样在摇的手机")
-                        scheduleShakeRediscover(mgr, ch)
-                    }
+                    if (first) log("摇一摇：已开始寻找同样在摇的手机")
+                    // 每一轮都续上重试：单次服务发现可能收不到响应，窗口内要一直重发
+                    scheduleShakeRediscover(mgr, ch)
                 }
 
                 override fun onFailure(reason: Int) {
-                    if (first) {
-                        log("摇一摇服务发现失败：${reasonText(reason)}")
-                        scheduleShakeRediscover(mgr, ch)
-                    }
+                    if (first) log("摇一摇服务发现失败：${reasonText(reason)}")
+                    scheduleShakeRediscover(mgr, ch)
                 }
             })
         }.onFailure {
             log("摇一摇服务发现异常：${it.message}")
-            if (first) scheduleShakeRediscover(mgr, ch)
+            scheduleShakeRediscover(mgr, ch)
         }
     }
 

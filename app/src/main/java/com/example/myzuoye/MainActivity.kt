@@ -59,6 +59,7 @@ import com.example.myzuoye.ui.ChatAdapter
 import com.example.myzuoye.ui.ConnectionStepsView
 import com.example.myzuoye.ui.CoverLiveView
 import com.example.myzuoye.ui.DeviceAdapter
+import com.example.myzuoye.ui.deviceStatusText
 import com.example.myzuoye.ui.FlowBackgroundView
 import com.example.myzuoye.ui.HandshakeBridgeView
 import com.example.myzuoye.ui.attachPressFeedback
@@ -218,6 +219,9 @@ class MainActivity : AppCompatActivity() {
     /** 上一次的设备数量，用于日志降噪（列表刷新很频繁） */
     private var lastPeerCount = -1
 
+    /** 最近一次搜到的设备：点「附近设备（N）」时弹窗列出这些设备供选择 */
+    private var lastPeers: List<WifiP2pDevice> = emptyList()
+
     /** 搜索失败后的退避截止时间，避免对着 BUSY 硬撞 */
     private var discoveryBackoffUntil = 0L
 
@@ -247,7 +251,9 @@ class MainActivity : AppCompatActivity() {
      */
     private val discoveryLoop = object : Runnable {
         override fun run() {
-            if (controller.isSupported && !p2pConnected && !connecting && hasNearbyPermission()) {
+            // 摇一摇配对窗口内不要发起普通搜索：discoverPeers 与 discoverServices
+            // 抢同一个 P2P 状态机，真机上会把对方的服务发现响应挤掉。
+            if (controller.isSupported && !p2pConnected && !connecting && !shake.isActive && hasNearbyPermission()) {
                 when {
                     // 刚失败过：先退避，别对着系统的 BUSY 硬撞
                     SystemClock.elapsedRealtime() < discoveryBackoffUntil -> Unit
@@ -374,6 +380,7 @@ class MainActivity : AppCompatActivity() {
         playEntranceAnimation()
         updateDevicesEmpty()
 
+        tvPeerHint.setOnClickListener { showDevicePicker() }
         btnDiscover.setOnClickListener { startDiscovery(force = true) }
         btnCreateGroup.setOnClickListener { controller.createGroup() }
         btnDisconnect.setOnClickListener {
@@ -1013,12 +1020,14 @@ class MainActivity : AppCompatActivity() {
                 tvP2pState.setText(R.string.p2p_state_off)
                 searching = false
                 adapter.clear()
+                lastPeers = emptyList()
                 tvPeerHint.setText(R.string.nearby_devices_zero)
                 updateDevicesEmpty()
             }
         }
 
         controller.onPeersChanged = { peers ->
+            lastPeers = peers
             val changed = adapter.submit(peers)
             tvPeerHint.text = getString(R.string.nearby_devices, peers.size)
             updateDevicesEmpty()
@@ -1241,6 +1250,44 @@ class MainActivity : AppCompatActivity() {
         controller.startDiscovery()
     }
 
+    /**
+     * 点「附近设备（N）」标题，弹出设备选择列表。
+     *
+     * 真机（尤其放大字体/小屏）下中间那块列表区常被上下两面板挤得只剩几十 dp，
+     * 设备行要么看不见要么点不到，只剩一个数字。弹窗不受那块区域高度影响，
+     * 点一下就列出当前所有设备，点哪台连哪台；找不到也会提示并重新搜索。
+     */
+    private fun showDevicePicker() {
+        if (!requestPermissionIfNeeded()) return
+        if (p2pConnected) {
+            toast(getString(R.string.devices_picker_connected))
+            return
+        }
+        if (connecting) {
+            toast(getString(R.string.devices_picker_connecting))
+            return
+        }
+        val peers = lastPeers
+        if (peers.isEmpty()) {
+            if (!searching) startDiscovery(force = true)
+            toast(getString(R.string.devices_picker_empty))
+            return
+        }
+        val labels = peers.map { device ->
+            "${displayName(device)} · ${deviceStatusText(device.status)}"
+        }.toTypedArray()
+        AppDialog.builder(this)
+            .setTitle(getString(R.string.devices_picker_title, peers.size))
+            .setItems(labels) { _, which ->
+                peers.getOrNull(which)?.let { onDeviceClicked(it) }
+            }
+            .setNeutralButton(R.string.devices_picker_rescan) { _, _ ->
+                startDiscovery(force = true)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
     internal fun onDeviceClicked(device: WifiP2pDevice) {
         if (!requestPermissionIfNeeded()) return
         if (connecting) {
@@ -1291,6 +1338,7 @@ class MainActivity : AppCompatActivity() {
 
         // 连接成功后清空设备列表，避免残留“已连接/邀请中”的旧状态
         adapter.clear()
+        lastPeers = emptyList()
         tvPeerHint.setText(R.string.nearby_devices_zero)
 
         // M2：组网完成后拉起 TCP 通道。

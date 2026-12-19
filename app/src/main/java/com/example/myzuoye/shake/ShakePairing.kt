@@ -19,13 +19,14 @@ import com.example.myzuoye.util.ShakeDetector
  * 摇一摇配对，从 MainActivity 拆出来的独立功能块。
  *
  * 做什么：摇一下 → 把自己的「口令」通过 Wi-Fi Direct 服务发现广播出去，
- * 同时找别人广播的口令；口令对得上（说明两边几乎同时摇的）就算配对成功，
- * 由标识较大的一台发起连接，另一台等邀请。
+ * 同时找别人广播的口令；在 20 秒窗口内听到对方的广播就算配对成功
+ * （对方的广播只在它自己的窗口内存在），由标识较大的一台发起连接，另一台等邀请。
  *
  * 为什么这么设计：
  * - 组网之前两台设备没有 IP 通路，服务发现的实例名是唯一能带自定义文本的官方通道；
- * - 口令按 1.2 秒分桶、允许相邻桶，两边各自摇自己的，不需要对表也不需要联网；
- * - 一个人摇不会连上任何东西 —— 没有对端的口令，本机什么也不做。
+ * - 口令仍按 1.2 秒分桶并写进实例名，但只作时间参考：真机两台手机时钟可能差几秒，
+ *   用户也常先后摇，硬卡「±1 桶（2.4 秒）」会让两边永远对不上（真机连不上的主因）；
+ * - 一个人摇不会连上任何东西 —— 没有对端的广播，本机什么也不做。
  *
  * 依赖的 Activity 成员都以 internal 可见性开放（见 MainActivity），
  * 逻辑从原文件原样搬移，行为不变。
@@ -62,6 +63,9 @@ internal class ShakePairing(private val host: MainActivity) {
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
+
+    /** 当前是否在摇一摇配对窗口内：界面据此暂停普通搜索，别和 discoverServices 抢状态机 */
+    val isActive: Boolean get() = shakeUntil != 0L
 
     // ------------------------------------------------------------------ 入口
 
@@ -109,8 +113,13 @@ internal class ShakePairing(private val host: MainActivity) {
         if (peerId == shakeSelfId) return
         // 我们没在摇：对方在摇，但按约定要两边都摇才算配对
         if (shakeUntil == 0L) return
-        if (!ShakeToken.matches(shakeToken, peerToken)) {
-            host.log("摇一摇：听到一个口令不匹配的广播，忽略")
+        // 口令不再硬卡 ±1 桶（2.4 秒）：
+        // - 两台手机的时钟不一定同步，差两三秒很常见，真机上会导致两边口令永远对不上；
+        // - 用户也很难在 2.4 秒内「同时」摇，前后错开几秒才是常态。
+        // 对方的广播只存在于它自己的 20 秒窗口内，能听到就说明对方此刻也在摇，
+        // 所以本窗口内一律接受；时间差超过一个窗口的才忽略。
+        if (!ShakeToken.matches(shakeToken, peerToken, SHAKE_TOKEN_SLACK)) {
+            host.log("摇一摇：收到时间差过大的广播，忽略")
             return
         }
         if (shakeMatched) return
@@ -291,6 +300,12 @@ internal class ShakePairing(private val host: MainActivity) {
 
         /** 窗口过半时补一句提示，避免「一直在配对中」看起来像卡死 */
         const val SHAKE_NUDGE_MS = 8_000L
+
+        /**
+         * 口令容差（桶数）：覆盖整个 20 秒窗口，不再要求两边时钟同步到秒。
+         * 20 秒 ÷ 1.2 秒 ≈ 17 桶，多留 1 桶边界。
+         */
+        const val SHAKE_TOKEN_SLACK = SHAKE_WINDOW_MS / ShakeToken.BUCKET_MS + 1
 
         /** 配对成功后延迟多久再发起连接：让系统从服务发现里收尾，否则 connect 会被判忙 */
         const val SHAKE_CONNECT_DELAY_MS = 1_200L

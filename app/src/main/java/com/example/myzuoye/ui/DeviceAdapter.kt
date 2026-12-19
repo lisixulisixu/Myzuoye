@@ -74,7 +74,7 @@ class DeviceAdapter(
 
         holder.name.text = device.deviceName.ifBlank { "未知设备" }
         holder.address.text = device.deviceAddress
-        holder.status.text = if (isConnecting) "连接中…" else statusText(device.status)
+        holder.status.text = if (isConnecting) "连接中…" else deviceStatusText(device.status)
         holder.status.setTextColor(statusColor(holder, device.status, isConnecting))
 
         val targetAlpha = if (isConnecting) 0.62f else 1f
@@ -117,13 +117,14 @@ class DeviceAdapter(
         val address: TextView = view.findViewById(R.id.tvDeviceAddress)
         val status: TextView = view.findViewById(R.id.tvDeviceStatus)
     }
+}
 
-    private fun statusText(status: Int): String = when (status) {
-        WifiP2pDevice.AVAILABLE -> "可连接"
-        WifiP2pDevice.INVITED -> "邀请中"
-        WifiP2pDevice.CONNECTED -> "已连接"
-        WifiP2pDevice.FAILED -> "失败"
-        WifiP2pDevice.UNAVAILABLE -> "不可用"
-        else -> "未知"
-    }
+/** 设备状态文案。设备列表与「选择附近设备」弹窗共用，保证两处说法一致 */
+internal fun deviceStatusText(status: Int): String = when (status) {
+    WifiP2pDevice.AVAILABLE -> "可连接"
+    WifiP2pDevice.INVITED -> "邀请中"
+    WifiP2pDevice.CONNECTED -> "已连接"
+    WifiP2pDevice.FAILED -> "失败"
+    WifiP2pDevice.UNAVAILABLE -> "不可用"
+    else -> "未知"
 }

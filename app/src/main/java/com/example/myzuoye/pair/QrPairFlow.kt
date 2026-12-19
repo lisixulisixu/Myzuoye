@@ -1,13 +1,14 @@
 package com.example.myzuoye.pair
 
-import android.net.Uri
+import android.app.Activity
+import android.content.Intent
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.myzuoye.MainActivity
 import com.example.myzuoye.R
+import com.example.myzuoye.scan.QrScanActivity
 import com.example.myzuoye.transfer.QrImage
 import com.example.myzuoye.transfer.QrPair
 import com.example.myzuoye.transfer.TransferManager
@@ -18,46 +19,40 @@ import com.example.myzuoye.ui.AppDialog
  *
  * 三个入口：
  * - [showQrDialog]：展示本机的地址二维码（对方扫码就连上来）；
- * - [launchScan]：从相册选一张二维码图片识别后连接；
+ * - [launchScan]：打开相机扫一扫页（页内申请相机权限实时识别；也可改从相册选图）；
  * - [showPairCodePrompt]：被对端以配对码拒绝时，弹框让用户填码重连。
  *
  * **必须在 Activity 构造期创建本类**：[scanLauncher] 要在 onCreate 之前注册
  * （registerForActivityResult 的硬要求），惰性初始化会在 RESUMED 状态注册而直接抛异常。
  *
- * 依赖的 Activity 成员以 internal 可见性开放，逻辑原样搬移，行为不变。
+ * 依赖的 Activity 成员以 internal 可见性开放。
  */
 internal class QrPairFlow(private val host: MainActivity) {
 
     /**
-     * 从相册选一张二维码图片并连接。
+     * 相机扫码页返回：拿到二维码原文就解析并连接。
      *
-     * 用系统照片选择器（Photo Picker）：不需要存储权限，返回的临时 Uri 本应用就能读。
-     * 解码放后台线程——一张大图缩放 + 识别可能上百毫秒，主线程做会卡住过渡动画。
+     * 扫码页只负责「把图里的文字读出来」，是不是本应用的码由 [QrPair.decode] 判断。
      */
     private val scanLauncher =
-        host.registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            if (uri == null) return@registerForActivityResult
-            host.toast(host.getString(R.string.qr_decoding))
-            Thread {
-                val text = runCatching { decodeQrFromUri(uri) }.getOrNull()
-                if (host.isFinishing || host.isDestroyed) return@Thread
-                val payload = text?.let { QrPair.decode(it) }
-                host.runOnUiThread {
-                    if (host.isFinishing || host.isDestroyed) return@runOnUiThread
-                    when {
-                        text == null -> host.toast(host.getString(R.string.qr_not_found))
-                        payload == null -> host.toast(host.getString(R.string.qr_not_ours))
-                        else -> connectViaQr(payload)
-                    }
-                }
-            }.start()
+        host.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+            val text = result.data?.getStringExtra(QrScanActivity.EXTRA_RESULT).orEmpty()
+            if (text.isBlank()) {
+                host.toast(host.getString(R.string.qr_not_found))
+                return@registerForActivityResult
+            }
+            val payload = QrPair.decode(text)
+            if (payload == null) {
+                host.toast(host.getString(R.string.qr_not_ours))
+            } else {
+                connectViaQr(payload)
+            }
         }
 
-    /** 弹出系统相册选择器（工具菜单 / 小组件扫码入口） */
+    /** 打开相机扫码页（工具菜单 / 小组件扫码入口） */
     fun launchScan() {
-        scanLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
+        scanLauncher.launch(Intent(host, QrScanActivity::class.java))
     }
 
     /** 展示本机地址与配对码的二维码，对方扫码即可直连 */
@@ -168,40 +163,5 @@ internal class QrPairFlow(private val host: MainActivity) {
         TransferManager.connect(payload.host, payload.port, timeoutMs = 5000)
         host.log(host.getString(R.string.qr_connect_log, payload.host, payload.port))
         host.showHint(host.getString(R.string.qr_connect_hint, payload.host))
-    }
-
-    /**
-     * 读 Uri 并识别二维码。
-     *
-     * 手机拍的照片动辄 4000×3000（ARGB 解码后 48MB），直接 `decodeStream` 在低端机上
-     * 会把进程撑爆。先只读尺寸算采样率，再按上限 [QR_DECODE_MAX_PX] 解码——二维码
-     * 通常只占画面一小块，采到 1400px 仍足够识别，内存降到十几 MB。
-     */
-    private fun decodeQrFromUri(uri: Uri): String? {
-        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        host.contentResolver.openInputStream(uri)?.use {
-            android.graphics.BitmapFactory.decodeStream(it, null, bounds)
-        }
-        val w = bounds.outWidth
-        val h = bounds.outHeight
-        if (w <= 0 || h <= 0) return null
-        var sample = 1
-        while (w / (sample * 2) >= QR_DECODE_MAX_PX && h / (sample * 2) >= QR_DECODE_MAX_PX) {
-            sample *= 2
-        }
-        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = host.contentResolver.openInputStream(uri)
-            ?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
-            ?: return null
-        return try {
-            QrImage.decode(bitmap)
-        } finally {
-            bitmap.recycle()
-        }
-    }
-
-    private companion object {
-        /** 二维码识别时的位图上限边长：够识别，又不至于把大图整张解出来 */
-        const val QR_DECODE_MAX_PX = 1400
     }
 }

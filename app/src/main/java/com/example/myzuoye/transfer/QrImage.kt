@@ -1,7 +1,10 @@
 package com.example.myzuoye.transfer
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -55,4 +58,36 @@ object QrImage {
             .decode(BinaryBitmap(HybridBinarizer(source)))
             .text
     }.getOrNull()
+
+    /** 相册选图识别时的位图上限边长：够识别，又不至于把大图整张解出来 */
+    private const val DECODE_MAX_PX = 1400
+
+    /**
+     * 从 content Uri 读图并识别二维码（相册选图、扫码页的兜底入口共用）。
+     *
+     * 手机拍的照片动辄 4000×3000（ARGB 解码后 48MB），直接 decodeStream 在低端机上
+     * 会把进程撑爆。先只读尺寸算采样率，再按上限 [DECODE_MAX_PX] 解码。
+     */
+    fun decodeFromUri(context: Context, uri: Uri): String? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0) return null
+        var sample = 1
+        while (w / (sample * 2) >= DECODE_MAX_PX && h / (sample * 2) >= DECODE_MAX_PX) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = context.contentResolver.openInputStream(uri)
+            ?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: return null
+        return try {
+            decode(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
 }

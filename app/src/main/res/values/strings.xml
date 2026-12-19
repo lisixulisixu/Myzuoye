@@ -16,8 +16,13 @@
     <string name="self_info">本机：%1$s</string>
     <string name="role_info">角色：%1$s　组主地址：%2$s</string>
 
-    <string name="nearby_devices_zero">附近设备（0）</string>
-    <string name="nearby_devices">附近设备（%1$d）</string>
+    <string name="nearby_devices_zero">附近设备（0） · 点此搜索</string>
+    <string name="nearby_devices">附近设备（%1$d） · 点此选择设备</string>
+    <string name="devices_picker_title">选择附近设备（%1$d）</string>
+    <string name="devices_picker_empty">还没有发现附近设备，正在搜索…</string>
+    <string name="devices_picker_connected">已连接，无需再选择设备</string>
+    <string name="devices_picker_connecting">正在连接中，请稍候…</string>
+    <string name="devices_picker_rescan">重新搜索</string>
 
     <string name="action_discover">搜索设备</string>
     <string name="action_create_group">创建组</string>
@@ -293,7 +298,7 @@
 
     <!-- 扫码配对 -->
     <string name="qr_show">显示连接二维码</string>
-    <string name="qr_scan">扫码连接（从相册选二维码）</string>
+    <string name="qr_scan">扫码连接（相机扫一扫）</string>
     <string name="qr_no_ip">没有可用的局域网地址：请先连接 Wi-Fi（或建好 P2P 组）再生成二维码</string>
     <string name="qr_generate_failed">二维码生成失败，请重试</string>
     <string name="qr_addr_label">本机地址：%1$s</string>
@@ -304,6 +309,15 @@
     <string name="qr_not_ours">识别到了二维码，但不是本应用的连接码</string>
     <string name="qr_connect_log">扫码连接 %1$s:%2$d</string>
     <string name="qr_connect_hint">已按二维码连接 %1$s，等待对方确认…</string>
+    <string name="scan_title">扫一扫连接</string>
+    <string name="scan_hint">把对方的连接二维码放入框内，自动识别并连接</string>
+    <string name="scan_permission_why">需要相机权限才能扫码；也可以从相册选一张二维码图片</string>
+    <string name="scan_grant_permission">允许使用相机</string>
+    <string name="scan_open_settings">去设置开启相机权限</string>
+    <string name="scan_album">从相册选二维码</string>
+    <string name="scan_close">关闭</string>
+    <string name="scan_camera_failed">相机启动失败，可从相册选二维码图片</string>
+    <string name="scan_camera_unavailable">本机没有可用的相机，可从相册选二维码图片</string>
 
     <!-- 已收文件页搜索 -->
     <string name="files_search_hint">搜索文件名…</string>
